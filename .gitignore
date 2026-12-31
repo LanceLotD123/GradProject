@@ -1,0 +1,19 @@
+# 系统/编辑器
+.DS_Store
+.idea/
+.vscode/
+__pycache__/
+
+# 数据与模型（按文件夹挡，一条管全部）
+data/
+models_path/
+results_path/
+logs_path/
+
+# 兜底：防止散落的同类文件
+*.csv
+*.pkl
+*.pyc
+*.pth
+*.pt
+*.h5
