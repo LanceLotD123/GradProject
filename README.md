@@ -113,17 +113,6 @@ FNN-DRL-Portfolio/
 - 建议 **NVIDIA GPU + CUDA**；无 GPU 时 `cfg.DEVICE` 自动回落到 CPU，但全量训练会非常慢
 - 内存建议 ≥ 32 GB（合并后的行情与财务宽表较大）
 
-```bash
-git clone https://github.com/<your-username>/FNN-DRL-Portfolio.git
-cd FNN-DRL-Portfolio
-python -m venv .venv
-# Linux / macOS
-source .venv/bin/activate
-# Windows
-# .venv\Scripts\activate
-pip install -r requirements.txt
-```
-
 主要依赖：`torch`、`numpy`、`pandas`、`scipy`、`scikit-learn`、`scikit-optimize`、`statsmodels`、`matplotlib`、`joblib`、`tqdm`、`openpyxl`、`pyarrow`。
 
 > `OneHotEncoder(sparse_output=False)` 需要 `scikit-learn >= 1.2`；`torch.amp.autocast / GradScaler` 建议 `torch >= 2.3`。
