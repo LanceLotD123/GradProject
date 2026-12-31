@@ -83,13 +83,9 @@
 ```
 FNN-DRL-Portfolio/
 ├── README.md                     # 本文件
-├── requirements.txt              # Python 依赖
 ├── LICENSE                       # MIT（仅覆盖代码）
 ├── .gitignore                    # 数据/缓存/结果/日志忽略规则
-├── .gitattributes                # 换行符与二进制文件规则
-├── CONTRIBUTING.md               # 复现与问题反馈说明
-├── docs/
-│   └── DATA.md                   # 数据文件清单、目录摆放与许可声明
+├── DATA.md                       # 数据文件清单、目录摆放与许可声明
 ├── config.py                     # 全局配置（路径、字段映射、窗口、超参、成本、输出命名）
 ├── file_format_converter.py      # Excel → Parquet 转换、合并与完整性校验
 ├── data_loader.py                # 四类数据源加载与清洗
@@ -128,7 +124,7 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-主要依赖：`torch`、`numpy`、`pandas`、`scipy`、`scikit-learn`、`scikit-optimize`、`statsmodels`、`matplotlib`、`joblib`、`tqdm`、`openpyxl`、`pyarrow`。版本下限见 [`requirements.txt`](requirements.txt)。
+主要依赖：`torch`、`numpy`、`pandas`、`scipy`、`scikit-learn`、`scikit-optimize`、`statsmodels`、`matplotlib`、`joblib`、`tqdm`、`openpyxl`、`pyarrow`。
 
 > `OneHotEncoder(sparse_output=False)` 需要 `scikit-learn >= 1.2`；`torch.amp.autocast / GradScaler` 建议 `torch >= 2.3`。
 
@@ -139,7 +135,7 @@ pip install -r requirements.txt
 **数据不随仓库分发**，简要步骤：
 
 1. 从国泰安 **CSMAR** 下载并解压以下原始 Excel 文件；
-2. 按 `docs/DATA.md` 的目录结构放入 `data/quote_data/` 与 `data/fundamental_Data/`；
+2. 按 `DATA.md` 的目录结构放入 `data/quote_data/` 与 `data/fundamental_Data/`；
 3. 运行 `python main.py`，步骤 0 会自动转换为 Parquet 并合并（已存在则跳过），也可单独运行：
 
 ```bash
