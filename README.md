@@ -81,7 +81,7 @@
 ## 目录结构
 
 ```
-FNN-DRL-Portfolio/
+GradProject/
 ├── README.md                     # 本文件
 ├── LICENSE                       # MIT（仅覆盖代码）
 ├── .gitignore                    # 数据/缓存/结果/日志忽略规则
