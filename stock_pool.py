@@ -155,7 +155,7 @@ def build_stock_pool(df_quote: pd.DataFrame) -> pd.DataFrame:
         # 若窗口不足一年，则使用数据起始日（即可用全部历史）
         if start_window < data_start:
             start_window = data_start
-        df_window = df_quote[(df_quote['date'] >= start_window) & (df_quote['date'] <= rebal_date)]
+        df_window = df_quote[(df_quote['date'] >= start_window) & (df_quote['date'] < rebal_date)]
         avg_amount = df_window.groupby('stock_code')['trading_amount'].mean()
         avg_mv = df_window.groupby('stock_code')['total_mv'].mean()
         df_day = df_day.join(avg_amount.rename('avg_amount'), on='stock_code')

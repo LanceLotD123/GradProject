@@ -4,8 +4,6 @@ main.py
 主程序：一键运行全流程量化投资策略
 严格基于 config.py，不做任何修改
 流程：数据加载 → 股票池构建 → 财务预处理+特征选择 → FNN季度选股 → DRL周度权重优化 → 湍流风控 → 回测评估 → 可视化图表
-
-作者：自动生成
 日期：2026-04-17
 """
 
@@ -31,8 +29,9 @@ from data_loader import load_quote_data, load_fundamental_data, load_csi800_data
 from stock_pool import build_stock_pool
 from fundamental_processor import (
     get_numeric_feature_columns,
-    fill_industry_median,
-    winsorize_zscore,
+    # fill_industry_median,  # 不再调用，避免前视偏差未来函数
+    # winsorize_zscore,  # 不再调用，避免前视偏差未来函数
+    preprocess_rolling, 
     calc_next_quarter_return,
     rf_feature_selection
 )
@@ -40,8 +39,6 @@ from fnn_model import fnn_rolling_train
 from drl_model import drl_rolling_train, compute_return_matrix, get_week_rebalance_dates
 from backtest import full_backtest, compute_ew_benchmark, compute_mv_benchmark, calc_performance
 from visualizer import generate_all_plots
-
-sys.path.insert(0, r"D:\Users\Lenovo\GradProject")
 
 def setup_logging():
     """配置全局日志：控制台输出 + 文件记录"""
@@ -239,10 +236,11 @@ def main():
             def preprocess_fund():
                 # 获取数值特征列（基于原始 df_fund）
                 feature_cols = get_numeric_feature_columns(df_fund)
-                # 3.1.1 行业中位数填充缺失值
-                df_temp = fill_industry_median(df_fund, feature_cols)
-                # 3.2 1%分位数缩尾 + Z-score 标准化（按行业）
-                df_temp = winsorize_zscore(df_temp, feature_cols)
+                # # 3.1.1 行业中位数填充缺失值
+                # df_temp = fill_industry_median(df_fund, feature_cols)
+                # # 3.2 1%分位数缩尾 + Z-score 标准化（按行业）
+                # df_temp = winsorize_zscore(df_temp, feature_cols)
+                df_temp = preprocess_rolling(df_fund, feature_cols)
                 # 3.3 计算下一季度复利收益率（标签）
                 df_temp = calc_next_quarter_return(df_quote, df_temp)
                 return df_temp
@@ -250,8 +248,19 @@ def main():
             df_fund = load_or_compute(cfg.CACHE_FUND_PREPROCESSED, preprocess_fund)
             logging.info("  ✓ 财务数据预处理完成（含缓存），开始特征选择")
 
-            # 3.4 特征选择
-            best_feats = rf_feature_selection(df_fund, cache_path=cfg.CACHE_RF_FEATURES)
+            # 3.4 特征选择（仅使用训练窗口内的样本，避免未来函数）
+            _stmt = pd.to_datetime(df_fund['statement_date'])
+            _q = _stmt.dt.to_period('Q')
+            _qs = sorted(_q.unique())
+            _train_end = _qs[min(cfg.FNN_TRAIN_QUARTERS - 1, len(_qs) - 1)]
+            _mask = (_q <= _train_end).to_numpy()
+            df_sel = df_fund[_mask]
+            logging.info(
+                "  ✓ 特征选择窗口：%s ~ %s，%d 个季度 / %d 条样本（全样本 %d 条）",
+                _qs[0], _train_end, _q[_mask].nunique(), len(df_sel), len(df_fund)
+            )
+            best_feats = rf_feature_selection(df_sel, cache_path=cfg.CACHE_RF_FEATURES)
+            # best_feats = rf_feature_selection(df_fund, cache_path=cfg.CACHE_RF_FEATURES)
             logging.info("  ✓ 特征选择完成，保留 %d 个有效特征", len(best_feats))
             # 强制刷新控制台缓冲区，确保上一条日志完全输出
             sys.stdout.flush()

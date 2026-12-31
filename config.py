@@ -29,7 +29,7 @@ TRADING_DAYS_PER_WEEK = 5      # 单周标准交易日天数
 
 # ===================== 1. 文件路径配置（修复Python转义错误） =====================
 # 根路径与子路径，双反斜杠避免Windows系统转义异常
-ROOT_PATH = r"D:\Users\Lenovo\GradProject"
+ROOT_PATH = os.path.dirname(os.path.abspath(__file__))
 DATA_PATH = os.path.join(ROOT_PATH, "data")
 RESULT_PATH = os.path.join(ROOT_PATH, "results_path")
 MODEL_PATH = os.path.join(ROOT_PATH, "models_path")

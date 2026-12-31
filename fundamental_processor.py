@@ -51,106 +51,168 @@ def get_numeric_feature_columns(df: pd.DataFrame) -> list:
     exclude = set(BASE_COLS) | {cfg.LABEL_COL}
     return [c for c in df.columns if c not in exclude and pd.api.types.is_numeric_dtype(df[c])]
 
-def fill_industry_median(df_fund: pd.DataFrame, feature_cols: list) -> pd.DataFrame:
-    """
-    按行业（Indcd）对每个财务特征列进行行业中位数填充缺失值
-    参数：
-        df_fund: 原始财务数据DataFrame（已合并、字段已重命名）
-    返回：
-        填充后的DataFrame
-    """
-    print("开始行业中位数填充缺失值...")
-    df = df_fund.copy()
+# def fill_industry_median(df_fund: pd.DataFrame, feature_cols: list) -> pd.DataFrame:
+#     """
+#     按行业（Indcd）对每个财务特征列进行行业中位数填充缺失值
+#     参数：
+#         df_fund: 原始财务数据DataFrame（已合并、字段已重命名）
+#     返回：
+#         填充后的DataFrame
+#     """
+#     print("开始行业中位数填充缺失值...")
+#     df = df_fund.copy()
 
-    # 确定行业代码列名（清洗后为中文键）
+#     # 确定行业代码列名（清洗后为中文键）
+#     industry_col = 'industry_code_new'
+
+#     # # 获取所有特征列（排除基础字段）
+#     # base_cols = list(cfg.FUND_FIELDS.values())  # 中文键
+#     # # 筛选出数值类型的特征列（排除非数值列，如字符串标签）
+#     # all_feature_cols = [c for c in df.columns if c not in base_cols]
+#     # numeric_feature_cols = [c for c in all_feature_cols if pd.api.types.is_numeric_dtype(df[c])]
+#     #
+#     print(f"  待填充原始特征数：{len(feature_cols)}")
+
+#     def process_one_column(col):
+#         series = df.groupby(industry_col)[col].transform(lambda x: x.fillna(x.median()))
+#         # 若某行业全为NaN，则用全局中位数填充
+#         if series.isna().any():
+#             global_median = df[col].median()
+#             series = series.fillna(global_median)
+#         return col, series
+
+#     start_time = time.time()
+#     # 并行处理（n_jobs=-1 使用所有核）
+#     results = Parallel(n_jobs=cfg.NUM_WORKERS, backend='loky')(
+#         delayed(process_one_column)(col) for col in tqdm(feature_cols, desc="行业中位数填充")
+#     )
+#     for col, series in results:
+#         df[col] = series
+
+#     # ---------- 新增：检查并处理残留 NaN ----------
+#     for col in feature_cols:
+#         if df[col].isna().any():
+#             nan_count = df[col].isna().sum()
+#             msg = f"列 {col} 填充后仍有 {nan_count} 个 NaN，用 0 填充"
+#             print(msg)
+#             logger.info(msg)
+#             df[col] = df[col].fillna(0)
+
+#     elapsed = time.time() - start_time
+#     msg1 = f"✅ 缺失值（行业中位数）填充完成，耗时 {elapsed:.1f}s"
+#     print(msg1)
+#     logger.info(msg1)
+#     return df
+
+# def winsorize_zscore(df_fund: pd.DataFrame, feature_cols: list) -> pd.DataFrame:
+#     """
+#     1%分位数缩尾（Winsorize） + 按行业Z-score标准化
+#     参数：
+#         df_fund: 已填充缺失值的财务DataFrame
+#     返回：
+#         缩尾且标准化后的DataFrame
+#     """
+#     print("开始1%缩尾处理及按行业Z-score标准化...")
+#     df = df_fund.copy()
+
+#     industry_col = 'industry_code_new'
+#     msge = f"  待处理原始特征数：{len(feature_cols)}"
+#     logger.info(msge)
+#     print(msge)
+#     # base_cols = list(cfg.FUND_FIELDS.values())
+#     # all_feature_cols = [c for c in df.columns if c not in base_cols]
+#     # numeric_feature_cols = [c for c in all_feature_cols if pd.api.types.is_numeric_dtype(df[c])]
+#     # 确定缩尾界限
+#     limits = (cfg.OUTLIER_QUANTILE, cfg.OUTLIER_QUANTILE)
+
+#     def process_one_column(col):
+#         # 缩尾，并转为普通 ndarray 避免 masked array 与 pandas 运算冲突
+#         col_data = winsorize(df[col].astype(float), limits=limits)
+#         col_data = np.array(col_data)
+#         # 按行业标准化
+#         grouped = df.groupby(industry_col)[col]
+#         mean = grouped.transform('mean')
+#         std = grouped.transform('std')
+#         # 当 std == 0 时，整组标准化后为 0
+#         col_data = np.where(std == 0, 0, (col_data - mean) / std)
+#         return col, col_data
+
+#     start_time = time.time()
+#     results = Parallel(n_jobs=cfg.NUM_WORKERS, backend='loky')(
+#         delayed(process_one_column)(col) for col in tqdm(feature_cols, desc="缩尾+标准化")
+#     )
+#     for col, series in results:
+#         df[col] = series
+#     elapsed = time.time() - start_time
+#     msg2 = f"✅ 缩尾与标准化完成，耗时 {elapsed:.1f}s"
+#     logger.info(msg2)
+#     print(msg2)
+
+#     return df
+
+def preprocess_rolling(df_fund: pd.DataFrame, feature_cols: list) -> pd.DataFrame:
+    """
+    按年滚动预处理：行业中位数填充 → 1%缩尾 → 行业Z-score。
+    第 y 年的所有统计量（中位数/均值/标准差/分位数）只取自 y 年之前的历史，
+    不使用任何未来信息。
+
+    首年（2010）无历史，退化为用当年自身统计量；该年样本不进入测试期，对结果无实质影响。
+    """
+    print("开始按年滚动预处理（填充 → 缩尾 → 标准化）...")
+    df = df_fund.copy()
+    df['statement_date'] = pd.to_datetime(df['statement_date'])
+    df['year'] = df['statement_date'].dt.year
     industry_col = 'industry_code_new'
 
-    # # 获取所有特征列（排除基础字段）
-    # base_cols = list(cfg.FUND_FIELDS.values())  # 中文键
-    # # 筛选出数值类型的特征列（排除非数值列，如字符串标签）
-    # all_feature_cols = [c for c in df.columns if c not in base_cols]
-    # numeric_feature_cols = [c for c in all_feature_cols if pd.api.types.is_numeric_dtype(df[c])]
-    #
-    print(f"  待填充原始特征数：{len(feature_cols)}")
+    # 只处理真实存在的列，防止 KeyError
+    feature_cols = [c for c in feature_cols if c in df.columns]
+    years = sorted(df['year'].unique())
 
-    def process_one_column(col):
-        series = df.groupby(industry_col)[col].transform(lambda x: x.fillna(x.median()))
-        # 若某行业全为NaN，则用全局中位数填充
-        if series.isna().any():
-            global_median = df[col].median()
-            series = series.fillna(global_median)
-        return col, series
+    result_parts = []
+    for y in tqdm(years, desc="滚动预处理", unit="年"):
+        df_y = df[df['year'] == y].copy()
+        hist = df[df['year'] < y]
+        if hist.empty:                      # 首年无历史，退化为当年自身
+            hist = df_y
 
-    start_time = time.time()
-    # 并行处理（n_jobs=-1 使用所有核）
-    results = Parallel(n_jobs=cfg.NUM_WORKERS, backend='loky')(
-        delayed(process_one_column)(col) for col in tqdm(feature_cols, desc="行业中位数填充")
-    )
-    for col, series in results:
-        df[col] = series
+        ind_codes = df_y[industry_col].values
 
-    # ---------- 新增：检查并处理残留 NaN ----------
-    for col in feature_cols:
-        if df[col].isna().any():
-            nan_count = df[col].isna().sum()
-            msg = f"列 {col} 填充后仍有 {nan_count} 个 NaN，用 0 填充"
-            print(msg)
-            logger.info(msg)
-            df[col] = df[col].fillna(0)
+        # ---- 一次性对全部特征列分组聚合（替代逐列循环）----
+        grp = hist.groupby(industry_col)[feature_cols]
+        ind_med  = grp.median()
+        ind_mean = grp.mean()
+        ind_std  = grp.std()
 
-    elapsed = time.time() - start_time
-    msg1 = f"✅ 缺失值（行业中位数）填充完成，耗时 {elapsed:.1f}s"
-    print(msg1)
-    logger.info(msg1)
-    return df
+        glob_med = hist[feature_cols].median()
+        lo = hist[feature_cols].quantile(cfg.OUTLIER_QUANTILE).values
+        hi = hist[feature_cols].quantile(1 - cfg.OUTLIER_QUANTILE).values
+        lo = np.where(np.isnan(lo), -np.inf, lo)
+        hi = np.where(np.isnan(hi),  np.inf, hi)
 
+        # ---- 1. 行业中位数填充 ----
+        X = df_y[feature_cols].to_numpy(dtype=float)
+        fill_mat = ind_med.reindex(ind_codes).to_numpy(dtype=float)
+        fill_mat = np.where(np.isnan(fill_mat), glob_med.values, fill_mat)
+        X = np.where(np.isnan(X), fill_mat, X)
+        X = np.where(np.isnan(X), 0.0, X)
 
-def winsorize_zscore(df_fund: pd.DataFrame, feature_cols: list) -> pd.DataFrame:
-    """
-    1%分位数缩尾（Winsorize） + 按行业Z-score标准化
-    参数：
-        df_fund: 已填充缺失值的财务DataFrame
-    返回：
-        缩尾且标准化后的DataFrame
-    """
-    print("开始1%缩尾处理及按行业Z-score标准化...")
-    df = df_fund.copy()
+        # ---- 2. 1% 缩尾（边界来自 hist）----
+        X = np.clip(X, lo, hi)
 
-    industry_col = 'industry_code_new'
-    msge = f"  待处理原始特征数：{len(feature_cols)}"
-    logger.info(msge)
-    print(msge)
-    # base_cols = list(cfg.FUND_FIELDS.values())
-    # all_feature_cols = [c for c in df.columns if c not in base_cols]
-    # numeric_feature_cols = [c for c in all_feature_cols if pd.api.types.is_numeric_dtype(df[c])]
-    # 确定缩尾界限
-    limits = (cfg.OUTLIER_QUANTILE, cfg.OUTLIER_QUANTILE)
+        # ---- 3. 行业 Z-score（均值/标准差来自 hist）----
+        mean_mat = ind_mean.reindex(ind_codes).to_numpy(dtype=float)
+        std_mat  = ind_std.reindex(ind_codes).to_numpy(dtype=float)
+        std_mat  = np.where((std_mat == 0) | np.isnan(std_mat), np.nan, std_mat)
+        X = (X - mean_mat) / std_mat
+        X = np.where(np.isnan(X), 0.0, X)
 
-    def process_one_column(col):
-        # 缩尾，并转为普通 ndarray 避免 masked array 与 pandas 运算冲突
-        col_data = winsorize(df[col].astype(float), limits=limits)
-        col_data = np.array(col_data)
-        # 按行业标准化
-        grouped = df.groupby(industry_col)[col]
-        mean = grouped.transform('mean')
-        std = grouped.transform('std')
-        # 当 std == 0 时，整组标准化后为 0
-        col_data = np.where(std == 0, 0, (col_data - mean) / std)
-        return col, col_data
+        df_y[feature_cols] = X
+        result_parts.append(df_y)
 
-    start_time = time.time()
-    results = Parallel(n_jobs=cfg.NUM_WORKERS, backend='loky')(
-        delayed(process_one_column)(col) for col in tqdm(feature_cols, desc="缩尾+标准化")
-    )
-    for col, series in results:
-        df[col] = series
-    elapsed = time.time() - start_time
-    msg2 = f"✅ 缩尾与标准化完成，耗时 {elapsed:.1f}s"
-    logger.info(msg2)
-    print(msg2)
-
-    return df
-
+    df_out = pd.concat(result_parts, ignore_index=True)
+    df_out.drop(columns=['year'], inplace=True, errors='ignore')
+    print(f"✅ 滚动预处理完成，共 {len(years)} 个年度、{len(feature_cols)} 个特征")
+    return df_out
 
 def calc_next_quarter_return(df_quote: pd.DataFrame, df_fund: pd.DataFrame) -> pd.DataFrame:
     """
@@ -188,7 +250,7 @@ def calc_next_quarter_return(df_quote: pd.DataFrame, df_fund: pd.DataFrame) -> p
     df_f['quarter'] = df_f['statement_date'].dt.to_period('Q')
 
     # 财务数据的“下下个季度”
-    df_f['next_quarter'] = df_f['quarter'] + 2
+    df_f['next_quarter'] = df_f['quarter'] + 3 #有些公司年报会拖到次年 4 月底才披露
 
     # 在合并（merge）操作之前，添加检查点②
     # 查看即将参与合并的财务数据子集

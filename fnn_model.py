@@ -350,7 +350,7 @@ def fnn_rolling_train(df_quote: pd.DataFrame,
     for i, feat_idx in enumerate(range(min_feat_idx, len(quarters)), start=1):
         start_time_q = time.time()
         feat_quarter = quarters[feat_idx]  # 使用的财务数据季度
-        test_target_quarter = feat_quarter + 2  # 预测的目标收益季度
+        test_target_quarter = feat_quarter + 3  # 预测的目标收益季度
 
         msg = f"--- 测试目标季度: {test_target_quarter}，使用财务: {feat_quarter} ---"
         logger.info(msg)
